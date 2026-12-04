@@ -243,22 +243,24 @@ async function drawA4(doc){
 
   return c;
 }
-function canvasBlob(c){ return new Promise(r=>c.toBlob(r,'image/png')); }
-function fileName(doc){ return `사직서_${doc.name}_${doc.signedDate||todayStr()}.png`; }
+function canvasBlob(c){ return new Promise(r=>c.toBlob(r,'image/jpeg',0.92)); }   /* 카톡·메일 모두 받는 JPG */
+function fileName(doc){ return `사직서_${doc.name}_${doc.signedDate||todayStr()}.jpg`; }
 
 /* ===== 화면 ===== */
-let mode='edit', cur=null;   // edit: 대표님 작성 · sign: 직원 서명 · view: 서명 완료본
+let mode='edit', cur=null, viewOnly=false;   // edit: 대표님 작성 · sign: 직원 서명 · view: 서명 완료본
 async function loadShort(id){
   const S=store(), saved=(S.docs||{})[id];
   if(saved && saved.sig){ cur=saved; mode='view'; render(); return; }
   mode='loading'; render();
   for(let k=0;k<3;k++){
-    for(const x of DBS){ try{ const snap=await withTimeout(x.db.collection(COL).doc(id).get(), 12000); if(snap.exists){ const d=snap.data(); cur=Object.assign({}, d, {id}); if(d.sig){ cur.uploaded=true; mode='view'; } else { delete cur.status; delete cur.createdAt; mode='sign'; } render(); return; } }catch(e){} }
+    for(const x of DBS){ try{ const snap=await withTimeout(x.db.collection(COL).doc(id).get(), 12000); if(snap.exists){ const d=snap.data(); cur=Object.assign({}, d, {id}); if(d.sig){ cur.uploaded=true; mode='view'; } else if(viewOnly){ mode='missing'; } else { delete cur.status; delete cur.createdAt; mode='sign'; } render(); return; } }catch(e){} }
     await new Promise(z=>setTimeout(z,1500));
   }
   mode='missing'; render();
 }
 function boot(){
+  const v=location.hash.match(/^#v=([\w-]+)$/);
+  if(v){ viewOnly=true; $('adminBtn').style.display='none'; loadShort(v[1]); return; }
   const r=location.hash.match(/^#r=([\w-]+)$/);
   if(r){ $('adminBtn').style.display='none'; loadShort(r[1]); return; }
   const h=location.hash.match(/^#d=(.+)$/);
@@ -294,7 +296,7 @@ async function render(){
           <div class="full"><label>사직사유</label><div class="reasons">${REASONS.map(r=>`<label><input type="checkbox" data-reason="${r}" ${(cur.reasons||[]).includes(r)?'checked':''}>${r}</label>`).join('')}</div></div>
         </div>
         <p class="hint">작성일은 직원이 서명하는 날짜로 자동으로 들어갑니다.</p>
-        <p class="hint" style="font-size:11.5px">버전 v6 · 연결: ${DBS.map(x=>esc(x.name) + (x.ok===true ? ' ✅' : x.ok===false ? ' ❌' : ' …')).join(' / ') || '없음'}</p>
+        <p class="hint" style="font-size:11.5px">버전 v8 · 연결: ${DBS.map(x=>esc(x.name) + (x.ok===true ? ' ✅' : x.ok===false ? ' ❌' : ' …')).join(' / ') || '없음'}</p>
       </div>
       <div class="card printOnly"><img class="preview" id="pv" alt="사직서 미리보기"></div>
       <div class="card"><h2>✍️ 서명 받기</h2>
@@ -327,7 +329,7 @@ async function render(){
   app.innerHTML=`
     <div class="done">✅ ${kDate(cur.signedDate)} 서명 완료 · 고정됨<small>${new Date(cur.signedAt).toLocaleString('ko-KR')} 저장 · 문서번호 ${esc(cur.id)}</small></div>
     <div class="card printOnly"><img class="preview" id="pv" alt="서명된 사직서"></div>
-    ${isAdmin?`<div class="btns">
+    ${viewOnly?`<div class="btns"><button type="button" class="wide mailBtn" id="saveImg">🖼 A4 이미지 저장</button><button type="button" class="wide" id="printIt">🖨 A4 인쇄</button></div>` : isAdmin?`<div class="btns">
       <button type="button" class="wide mailBtn" id="shareMail">📧 메일로 보내기 (A4 이미지)</button>
       <button type="button" id="shareAny">💬 카톡 등 공유</button>
       <button type="button" id="saveImg">🖼 이미지 저장</button>
@@ -414,17 +416,30 @@ $('padSave').onclick=async()=>{
   try{ await saveImg(); toast('서명 고정 · A4 사직서 이미지를 이 폰에 저장했어요 (다운로드·갤러리)'); }catch(e){ toast('서명이 사직서에 고정되었습니다'); }
 };
 /* ===== 공유 · 저장 ===== */
-async function docFile(){ const c=await drawA4(cur), b=await canvasBlob(c); return new File([b], fileName(cur), {type:'image/png'}); }
+async function docFile(ascii){ const c=await drawA4(cur), b=await canvasBlob(c); return new File([b], ascii ? `resignation_${cur.signedDate||todayStr()}.jpg` : fileName(cur), {type:'image/jpeg'}); }
+async function viewLink(){
+  try{ if(!cur.uploaded && !cloudDocs[cur.id]){ await cloudPut(cur); cur.uploaded=true; } }catch(e){}
+  return location.href.split('#')[0] + '#v=' + cur.id;
+}
 async function shareDoc(mail){
-  const f=await docFile(), subject=`[최우영스시] 사직서 - ${cur.dept} ${cur.rank} ${cur.name} (${kDate(cur.signedDate)} 서명)`;
-  const text=`${subject}\n사직희망일: ${kDate(cur.last)}\n사직사유: ${(cur.reasons||[]).join(', ')}`;
+  const subject=`[최우영스시] 사직서 - ${cur.dept} ${cur.rank} ${cur.name} (${kDate(cur.signedDate)} 서명)`;
+  const info=`성명: ${cur.name} (${cur.dept} ${cur.rank})\n작성일: ${kDate(cur.signedDate)}\n사직희망일: ${kDate(cur.last)}\n사직사유: ${(cur.reasons||[]).join(', ')}`;
+  if(mail){
+    /* 메일: 어떤 폰·메일 앱이든 열리도록 '보기 링크'를 넣어 메일 쓰기 화면을 바로 엶 */
+    toast('메일 준비 중…');
+    const url=await viewLink();
+    const body=`${info}\n\n서명된 사직서(A4) 보기·이미지 저장:\n${url}\n\n— 최우영스시`;
+    location.href='mailto:?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(body);
+    return;
+  }
+  /* 카톡 등: 사진으로 보내기 → 안 되는 폰이면 보기 링크로 */
   try{
-    if(navigator.canShare && navigator.canShare({files:[f]})){ await navigator.share({files:[f], title:subject, text}); return; }
+    const f=await docFile(true);
+    if(navigator.canShare && navigator.canShare({files:[f]})){ await navigator.share({files:[f]}); return; }
   }catch(e){ if(e.name==='AbortError') return; }
-  // 공유를 못 하는 기기(컴퓨터 등): 이미지 저장 후 메일 쓰기 열기
-  await saveImg();
-  if(mail) setTimeout(()=>{ location.href='mailto:?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(text+'\n\n(저장된 사직서 이미지를 첨부해 주세요)'); }, 600);
-  else toast('이미지를 저장했어요 · 원하는 곳에 첨부하세요');
+  const url=await viewLink(), msg=`${subject}\n${info}\n\n사직서 보기:\n${url}`;
+  try{ if(navigator.share){ await navigator.share({title:subject, text:msg}); return; } }catch(e){ if(e.name==='AbortError') return; }
+  try{ await navigator.clipboard.writeText(msg); toast('복사했어요 · 카톡에 붙여넣으세요'); }catch(e){ prompt('아래 내용을 복사해 보내세요', msg); }
 }
 async function saveImg(){
   const f=await docFile(), a=document.createElement('a'); a.href=URL.createObjectURL(f); a.download=f.name; document.body.appendChild(a); a.click(); a.remove();
