@@ -5,6 +5,42 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#172e3d">
 <title>사직서 서명 · 최우영스시</title>
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<script>
+/* 카톡·네이버 등 앱 안이나 삼성 인터넷으로 열리면 크롬으로 자동 연결 (안드로이드) · 카톡 아이폰은 사파리로 */
+(function(){
+  var ua = navigator.userAgent || '', url = location.href;
+  /* 실제 인터넷 주소(https)에서 바로 열렸을 때만 · 미리보기 창·파일 열기에서는 건너뜀 */
+  if(!/^https?:$/.test(location.protocol) || !location.host) return;
+  try{ if(window.top !== window.self) return; }catch(e){ return; }
+  if(/[?&]stay=1/.test(location.search)) return;
+  try{ if(sessionStorage.getItem('cwy-to-chrome')) return; }catch(e){}
+  var android = /Android/i.test(ua), kakao = /KAKAOTALK/i.test(ua);
+  var other = /SamsungBrowser|NAVER\(inapp|Instagram|FBAN|FBAV|Line\/|DaumApps|; wv\)/i.test(ua);
+  if(!kakao && !other) return;
+  try{ sessionStorage.setItem('cwy-to-chrome', '1'); }catch(e){}
+  if(android){
+    var base = url.split('#')[0], hash = url.indexOf('#') >= 0 ? url.slice(url.indexOf('#')) : '';
+    var fallback = base + (base.indexOf('?') < 0 ? '?' : '&') + 'stay=1' + hash;
+    try{ location.href = 'intent://' + url.replace(/^https?:\/\//, '') + '#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=' + encodeURIComponent(fallback) + ';end'; }catch(e){}
+  } else if(kakao){
+    try{ location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(url); }catch(e){}
+  }
+})();
+/* 화면을 처음 누르면 주소창 없는 전체 화면으로 */
+(function(){
+  function full(){
+    var d = document.documentElement;
+    if(document.fullscreenElement || document.webkitFullscreenElement) return;
+    var f = d.requestFullscreen || d.webkitRequestFullscreen;
+    if(!f) return;
+    try{ var p = f.call(d, {navigationUI:'hide'}); if(p && p.catch) p.catch(function(){}); }catch(e){}
+  }
+  document.addEventListener('click', full, true);
+  document.addEventListener('touchend', full, true);
+})();
+</script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <style>
@@ -52,7 +88,7 @@ input[type=text],input[type=date],input[type=email]{width:100%;padding:11px;bord
 </style>
 </head>
 <body>
-<header><div style="display:flex;align-items:center;gap:10px"><div style="flex:1"><b>최우영스시 · 사직서</b><small id="hsub"></small></div><button type="button" id="adminBtn" style="background:#ffffff1f;border-color:#ffffff40;color:#fff;min-height:40px;padding:6px 12px;font-size:13px">🔒 관리자</button></div></header>
+<header><div style="display:flex;align-items:center;gap:10px"><div style="flex:1"><small id="hsub" style="font-size:14px;color:#d6e4ea;margin:0"></small></div><button type="button" id="adminBtn" style="background:#ffffff1f;border-color:#ffffff40;color:#fff;min-height:40px;padding:6px 12px;font-size:13px">🔒 관리자</button></div></header>
 <main id="app"></main>
 
 <div id="sigSheet" role="dialog" aria-modal="true" aria-labelledby="sigT">
@@ -64,6 +100,12 @@ input[type=text],input[type=date],input[type=email]{width:100%;padding:11px;bord
   </div>
 </div>
 <div id="pwSheet" style="position:fixed;inset:0;z-index:60;background:#0d1b23cc;display:none;align-items:center;justify-content:center;padding:16px"><div class="card" style="width:100%;max-width:380px;margin:0"><h2>🔒 관리자 비밀번호</h2><input type="password" id="pwIn" autocomplete="off" style="width:100%;padding:12px;border:1px solid #cfdbe2;border-radius:10px;font-size:17px" placeholder="비밀번호"><p class="hint" id="pwMsg"></p><div class="btns"><button type="button" id="pwCancel">닫기</button><button type="button" class="primary" id="pwOk">확인</button></div></div></div>
+<div id="saveSheet" style="position:fixed;inset:0;z-index:70;background:#0d1b23f0;display:none;flex-direction:column;align-items:center;padding:14px;overflow:auto">
+  <div id="saveMsg" style="color:#fff;font-weight:800;font-size:17px;text-align:center;margin:6px 0 4px">✅ 사진을 이 폰에 저장했어요</div>
+  <div style="color:#c9d8df;font-size:13px;text-align:center;margin-bottom:10px;line-height:1.5">갤러리(다운로드 폴더)에서 볼 수 있어요<br>저장이 안 보이면 아래 사진을 <b style="color:#ffd54a">길게 눌러 → 이미지 저장</b></div>
+  <img id="saveImgEl" alt="서명된 사직서 A4" style="width:100%;max-width:620px;height:auto;background:#fff;border-radius:6px;-webkit-touch-callout:default;user-select:auto">
+  <button type="button" id="saveClose" style="margin:14px 0 calc(14px + env(safe-area-inset-bottom));min-width:200px">닫기</button>
+</div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -296,7 +338,7 @@ async function render(){
           <div class="full"><label>사직사유</label><div class="reasons">${REASONS.map(r=>`<label><input type="checkbox" data-reason="${r}" ${(cur.reasons||[]).includes(r)?'checked':''}>${r}</label>`).join('')}</div></div>
         </div>
         <p class="hint">작성일은 직원이 서명하는 날짜로 자동으로 들어갑니다.</p>
-        <p class="hint" style="font-size:11.5px">버전 v8 · 연결: ${DBS.map(x=>esc(x.name) + (x.ok===true ? ' ✅' : x.ok===false ? ' ❌' : ' …')).join(' / ') || '없음'}</p>
+        <p class="hint" style="font-size:11.5px">버전 v13 · 연결: ${DBS.map(x=>esc(x.name) + (x.ok===true ? ' ✅' : x.ok===false ? ' ❌' : ' …')).join(' / ') || '없음'}</p>
       </div>
       <div class="card printOnly"><img class="preview" id="pv" alt="사직서 미리보기"></div>
       <div class="card"><h2>✍️ 서명 받기</h2>
@@ -329,15 +371,15 @@ async function render(){
   app.innerHTML=`
     <div class="done">✅ ${kDate(cur.signedDate)} 서명 완료 · 고정됨<small>${new Date(cur.signedAt).toLocaleString('ko-KR')} 저장 · 문서번호 ${esc(cur.id)}</small></div>
     <div class="card printOnly"><img class="preview" id="pv" alt="서명된 사직서"></div>
-    ${viewOnly?`<div class="btns"><button type="button" class="wide mailBtn" id="saveImg">🖼 A4 이미지 저장</button><button type="button" class="wide" id="printIt">🖨 A4 인쇄</button></div>` : isAdmin?`<div class="btns">
+    ${viewOnly?`<div class="btns"><button type="button" class="wide mailBtn" id="saveImg">🖼 사진으로 저장</button><button type="button" class="wide" id="printIt">🖨 A4 인쇄</button></div>` : isAdmin?`<div class="btns">
       <button type="button" class="wide mailBtn" id="shareMail">📧 메일로 보내기 (A4 이미지)</button>
-      <button type="button" id="shareAny">💬 카톡 등 공유</button>
-      <button type="button" id="saveImg">🖼 이미지 저장</button>
+      <button type="button" id="shareAny">💬 카톡으로 보내기</button>
+      <button type="button" id="saveImg">🖼 사진으로 저장</button>
       <button type="button" class="wide" id="printIt">🖨 A4 인쇄</button>
       <button type="button" class="wide" id="backEdit">← 관리자 처음 화면</button>
       <button type="button" class="wide" id="delDoc" style="color:#b23b3b;border-color:#f0c4c4">🗑 이 사직서 삭제</button>
     </div><p class="hint">메일 앱(Gmail·네이버 메일 등)을 고르면 A4 사직서 이미지가 첨부된 채로 열립니다.</p>`
-    : cur.uploaded ? `<div class="done" style="text-align:center">✅ 서명이 저장되고 제출되었습니다${linked ? '' : '<small>폰을 대표님께 돌려 드려 주세요.</small>'}</div>`
+    : cur.uploaded ? `<div class="done" style="text-align:center">✅ 서명이 저장되고 제출되었습니다</div>`
     : `<div class="done" style="text-align:center">✅ 서명이 저장되었습니다<small>제출 중… 이 화면을 잠시 열어 두세요</small></div>`}`;
   if($('shareMail')) $('shareMail').onclick=()=>shareDoc(true);
   if($('shareAny')) $('shareAny').onclick=()=>shareDoc(false);
@@ -413,7 +455,7 @@ $('padSave').onclick=async()=>{
   try{ await cloudPut(cur); cur.uploaded = true; const S2=store(); if(S2.docs && S2.docs[cur.id]){ S2.docs[cur.id].uploaded = true; delete S2.docs[cur.id].upErr; storeSave(S2); } }catch(e){ cur.uploaded = false; const S2=store(); if(S2.docs && S2.docs[cur.id]){ S2.docs[cur.id].upErr = fbMsg(e) + ' · ' + String((e && (e.code||e.message)) || e).slice(0,120) + ' · ' + location.protocol; storeSave(S2); } }
   $('sigSheet').classList.remove('show');   // 저장 누르면 서명창 닫힘
   mode='view'; await render(); saving=false; $('padSave').disabled=false; $('padSave').textContent='저장';
-  try{ await saveImg(); toast('서명 고정 · A4 사직서 이미지를 이 폰에 저장했어요 (다운로드·갤러리)'); }catch(e){ toast('서명이 사직서에 고정되었습니다'); }
+  toast('서명이 사직서에 고정되었습니다'); try{ await saveImg(true); }catch(e){}   /* 서명 저장과 동시에 A4 사진 자동 저장 */
 };
 /* ===== 공유 · 저장 ===== */
 async function docFile(ascii){ const c=await drawA4(cur), b=await canvasBlob(c); return new File([b], ascii ? `resignation_${cur.signedDate||todayStr()}.jpg` : fileName(cur), {type:'image/jpeg'}); }
@@ -433,18 +475,20 @@ async function shareDoc(mail){
     return;
   }
   /* 카톡 등: 사진으로 보내기 → 안 되는 폰이면 보기 링크로 */
-  try{
-    const f=await docFile(true);
-    if(navigator.canShare && navigator.canShare({files:[f]})){ await navigator.share({files:[f]}); return; }
-  }catch(e){ if(e.name==='AbortError') return; }
+  toast('공유 준비 중…');
   const url=await viewLink(), msg=`${subject}\n${info}\n\n사직서 보기:\n${url}`;
   try{ if(navigator.share){ await navigator.share({title:subject, text:msg}); return; } }catch(e){ if(e.name==='AbortError') return; }
   try{ await navigator.clipboard.writeText(msg); toast('복사했어요 · 카톡에 붙여넣으세요'); }catch(e){ prompt('아래 내용을 복사해 보내세요', msg); }
 }
-async function saveImg(){
-  const f=await docFile(), a=document.createElement('a'); a.href=URL.createObjectURL(f); a.download=f.name; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(()=>URL.revokeObjectURL(a.href), 4000); toast('A4 이미지를 저장했어요');
+async function saveImg(auto){
+  const c=await drawA4(cur), url=c.toDataURL('image/jpeg',0.9);
+  /* 1) 자동 다운로드 (다운로드 폴더 → 갤러리에 보임) */
+  try{ const a=document.createElement('a'); a.href=url; a.download=fileName(cur); a.rel='noopener'; document.body.appendChild(a); a.click(); a.remove(); }catch(e){}
+  /* 2) 막히는 폰을 위해 길게 눌러 저장 화면도 함께 */
+  $('saveImgEl').src=url; $('saveSheet').style.display='flex';
+  $('saveMsg').textContent = auto ? '✅ 서명된 사직서 사진을 이 폰에 저장했어요' : '✅ 사진을 이 폰에 저장했어요';
 }
+$('saveClose').onclick=()=>{ $('saveSheet').style.display='none'; $('saveImgEl').removeAttribute('src'); };
 $('adminBtn').onclick=()=>{
   if(isAdmin){ isAdmin=false; boot(); toast('관리자에서 나왔습니다'); return; }
   $('pwIn').value=''; $('pwMsg').textContent=''; $('pwSheet').style.display='flex'; setTimeout(()=>$('pwIn').focus(),50);
